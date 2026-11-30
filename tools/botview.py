@@ -82,6 +82,7 @@ class PageParser(HTMLParser):
         # text spans <span> etc. is not miscounted as several headings.
         self.h1 = []
         self._current_h1 = None
+        self.links = []
         self.schema_types = []
         self.text_parts = []
         self._in_title = False
@@ -107,6 +108,8 @@ class PageParser(HTMLParser):
             self.meta_desc = a.get("content", "")
         elif tag == "link" and a.get("rel") == "canonical":
             self.canonical = a.get("href", "")
+        elif tag == "a" and a.get("href"):
+            self.links.append(a["href"])
 
     def handle_endtag(self, tag):
         if tag == "title":
@@ -420,9 +423,19 @@ def check_page(url):
     # Title/description are returned (not just scored) so overview()
     # can detect duplicates across pages — the parser already had
     # them; they used to be discarded here (competitor study, 2026-11-30).
+    # Same for the same-host link targets (resolved absolute), which
+    # overview() uses for orphan detection.
+    from urllib.parse import urljoin, urlparse
+    host = urlparse(url).netloc
+    internal = sorted({
+        urljoin(url, href).split("#")[0]
+        for href in p.links
+        if href and not href.startswith(("mailto:", "tel:", "javascript:"))
+        and urlparse(urljoin(url, href)).netloc == host
+    })
     return {"url": url, "status": status, "score": score + 25,
             "issues": issues, "title": p.title,
-            "description": p.meta_desc}
+            "description": p.meta_desc, "internal_links": internal}
 
 
 def overview(base, max_urls=MAX_OVERVIEW_URLS):
@@ -461,6 +474,20 @@ def overview(base, max_urls=MAX_OVERVIEW_URLS):
     if dup_descs:
         counts["Duplicate meta description across pages"] = sum(
             d["count"] for d in dup_descs)
+    # Orphan pages (competitor study): a sampled page that no OTHER
+    # sampled page links to is reachable only via the sitemap — the
+    # classic orphan pattern crawlers like SiteOne/SEOnaut report.
+    # The base page itself is exempt (it is the entry point).
+    def _norm(u):
+        return u.rstrip("/")
+    sampled = {_norm(p["url"]) for p in pages}
+    inbound = {_norm(t) for p in pages
+               for t in p.get("internal_links", [])
+               if _norm(t) in sampled and _norm(t) != _norm(p["url"])}
+    orphans = sorted(u for u in sampled
+                     if u not in inbound and u != _norm(base))
+    if orphans:
+        counts["Orphan page (no inbound internal links)"] = len(orphans)
     top_issues = [{"issue": issue, "count": n,
                    "pages": f"{n}/{len(pages)}"}
                   for issue, n in sorted(counts.items(),
@@ -469,7 +496,8 @@ def overview(base, max_urls=MAX_OVERVIEW_URLS):
             "urls_found": len(all_urls), "pages_checked": len(pages),
             "issues": top_issues, "pages": pages,
             "duplicate_titles": dup_titles[:5],
-            "duplicate_descriptions": dup_descs[:5]}
+            "duplicate_descriptions": dup_descs[:5],
+            "orphan_pages": orphans}
 
 
 def print_overview(r):
@@ -490,6 +518,8 @@ def print_overview(r):
     for d in r.get("duplicate_descriptions", []):
         print(f"  Duplicate description ×{d['count']}: "
               f"“{d['description'][:70]}”")
+    for u in r.get("orphan_pages", [])[:10]:
+        print(f"  Orphan page (no inbound internal links): {u}")
     worst = sorted(r["pages"], key=lambda p: p["score"])[:5]
     if worst and worst[0]["score"] < 100:
         print("\n  Lowest-scoring pages:")

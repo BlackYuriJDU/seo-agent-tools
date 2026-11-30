@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   across the sampled pages (check_page returns the parsed title /
   description it used to discard; overview aggregates and reports
   the duplicates).
+- Competitor-study wave 4 (2026-12-01): BotView's site overview now
+  detects orphan pages — sampled pages with no inbound internal
+  links from any other sampled page (PageParser collects anchor
+  hrefs; check_page returns same-host link targets).
 - Competitor-study wave 3 (2026-12-01): the Technical checker now
   validates the canonical TARGET (fetches it when it is not
   self-referencing; broken or noindexed targets fail) and counts
