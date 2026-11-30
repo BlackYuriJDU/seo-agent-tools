@@ -30,7 +30,8 @@ export type SeoToolId =
   | "headings"
   | "readability"
   | "serp-preview"
-  | "security-headers";
+  | "security-headers"
+  | "hreflang";
 
 export const SEO_TOOL_IDS: SeoToolId[] = [
   "technical",
@@ -50,6 +51,7 @@ export const SEO_TOOL_IDS: SeoToolId[] = [
   "readability",
   "serp-preview",
   "security-headers",
+  "hreflang",
 ];
 
 export type SeoCheckStatus = "pass" | "warn" | "fail";
@@ -553,7 +555,15 @@ export function robotsBlocks(parsed: RobotsParsed, agent: string, path: string):
   return blocked;
 }
 
-export const AI_CRAWLERS = ["GPTBot", "ChatGPT-User", "ClaudeBot", "Claude-Web", "PerplexityBot", "Google-Extended", "CCBot", "Bytespider"];
+// AI crawlers split by purpose (2026-11-30 competitor study): SEARCH
+// bots fetch pages to answer and cite in AI search — blocking them
+// removes the site from AI answers. TRAINING bots collect model
+// training data — blocking them is a legitimate choice that does not
+// affect citations. Anthropic retired Claude-Web; the current search
+// crawlers are OAI-SearchBot and Claude-SearchBot.
+export const AI_SEARCH_BOTS = ["OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot", "PerplexityBot"];
+export const AI_TRAINING_BOTS = ["GPTBot", "ClaudeBot", "Google-Extended", "CCBot", "Bytespider", "Meta-ExternalAgent"];
+export const AI_CRAWLERS = [...AI_SEARCH_BOTS, ...AI_TRAINING_BOTS];
 
 /* ---------------- 1. Technical SEO ---------------- */
 
@@ -620,6 +630,20 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
       2,
     ),
   );
+  // X-Robots-Tag is the HTTP-header twin of the robots meta tag and
+  // overrides it; a header set by a CDN/host can noindex a page whose
+  // HTML looks perfectly indexable (competitor-study gap, 2026-11-30).
+  const xRobots = (page.headers.get("x-robots-tag") ?? "").toLowerCase();
+  checks.push(
+    mk(
+      "X-Robots-Tag header",
+      /noindex/.test(xRobots) ? "fail" : /nofollow/.test(xRobots) ? "warn" : "pass",
+      xRobots
+        ? `X-Robots-Tag: “${xRobots}”${/noindex/.test(xRobots) ? " — the HTTP header tells search engines NOT to index this page, whatever the HTML says." : ""}`
+        : "No X-Robots-Tag header — no header-level indexing restrictions.",
+      2,
+    ),
+  );
   const h1s = tagContents(html, "h1");
   checks.push(
     mk(
@@ -677,7 +701,7 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
   Organization: ["name"],
   LocalBusiness: ["name"],
   FAQPage: ["mainEntity"],
-  Product: ["name"],
+  Product: ["name", "offers"],
   BreadcrumbList: ["itemListElement"],
   WebSite: ["name"],
   Person: ["name"],
@@ -774,6 +798,71 @@ async function analyzeSchema(url: string, page: FetchResult): Promise<SeoToolRes
           : `${type} is missing recommended required field(s): ${missing.join(", ")}.`,
       ),
     );
+  }
+  // Nested depth (2026-11-30 competitor study): top-level field presence
+  // is not enough — Google requires the fields INSIDE offers / mainEntity
+  // / itemListElement, which the shallow check above cannot see.
+  const firstOf = (v: unknown): Record<string, unknown> | null => {
+    const o = Array.isArray(v) ? v[0] : v;
+    return o && typeof o === "object" ? (o as Record<string, unknown>) : null;
+  };
+  const depthChecked = new Set<string>();
+  for (const { type, node } of typedNodes) {
+    if (depthChecked.has(type)) continue;
+    if (type === "Product") {
+      depthChecked.add(type);
+      const offer = firstOf(node["offers"]);
+      const price = offer ? getPath(offer, "price") : undefined;
+      const currency = offer ? getPath(offer, "priceCurrency") : undefined;
+      checks.push(
+        mk(
+          "Product offer price",
+          price !== undefined && price !== "" && currency ? "pass" : "fail",
+          offer
+            ? price !== undefined && price !== "" && currency
+              ? `Offer carries price (${String(price)}) and currency (${String(currency)}) — eligible for price rich results.`
+              : "Product has offers but the offer lacks price and/or priceCurrency — Google requires both for price rich results, so the listing shows no price."
+            : "Product declares no offers object — Google cannot show a price for it.",
+          2,
+        ),
+      );
+    } else if (type === "FAQPage") {
+      depthChecked.add(type);
+      const entities = Array.isArray(node["mainEntity"]) ? node["mainEntity"] : node["mainEntity"] ? [node["mainEntity"]] : [];
+      const incomplete = entities.filter((q) => {
+        const ans = q && typeof q === "object" ? firstOf((q as Record<string, unknown>)["acceptedAnswer"]) : null;
+        return !ans || !getPath(ans, "text");
+      }).length;
+      checks.push(
+        mk(
+          "FAQ answers complete",
+          entities.length > 0 && incomplete === 0 ? "pass" : "warn",
+          entities.length === 0
+            ? "FAQPage declares no questions in mainEntity."
+            : incomplete === 0
+              ? `All ${entities.length} question(s) carry an acceptedAnswer with text.`
+              : `${incomplete} of ${entities.length} question(s) lack an acceptedAnswer text — those cannot appear as FAQ rich results.`,
+        ),
+      );
+    } else if (type === "BreadcrumbList") {
+      depthChecked.add(type);
+      const items = Array.isArray(node["itemListElement"]) ? node["itemListElement"] : [];
+      const incomplete = items.filter((it) => {
+        const rec = it && typeof it === "object" ? (it as Record<string, unknown>) : null;
+        return !rec || !rec["name"] || !rec["item"];
+      }).length;
+      checks.push(
+        mk(
+          "Breadcrumb items complete",
+          items.length > 0 && incomplete === 0 ? "pass" : "warn",
+          items.length === 0
+            ? "BreadcrumbList declares no itemListElement entries."
+            : incomplete === 0
+              ? `All ${items.length} breadcrumb item(s) carry both name and item URL.`
+              : `${incomplete} of ${items.length} breadcrumb item(s) lack a name or item URL — Google may drop the whole trail.`,
+        ),
+      );
+    }
   }
   const microdata = html.match(/itemtype\s*=\s*["'][^"']*schema\.org[^"']*["']/gi) ?? [];
   checks.push(
@@ -1138,17 +1227,31 @@ async function analyzeAiReadiness(url: string, page: FetchResult): Promise<SeoTo
   }
   const robotsText = robotsRes && robotsRes.status === 200 ? robotsRes.body : null;
   const parsed = robotsText ? parseRobotsFull(robotsText) : null;
-  const blockedBots = parsed ? AI_CRAWLERS.filter((b) => robotsBlocks(parsed, b, "/")) : [];
+  const blockedSearch = parsed ? AI_SEARCH_BOTS.filter((b) => robotsBlocks(parsed, b, "/")) : [];
+  const blockedTraining = parsed ? AI_TRAINING_BOTS.filter((b) => robotsBlocks(parsed, b, "/")) : [];
+  const blockedBots = [...blockedSearch, ...blockedTraining];
   checks.push(
     mk(
-      "AI crawlers allowed",
-      !parsed ? "pass" : blockedBots.length === 0 ? "pass" : blockedBots.length < AI_CRAWLERS.length ? "warn" : "fail",
+      "AI search bots allowed",
+      !parsed ? "pass" : blockedSearch.length === 0 ? "pass" : "fail",
       !parsed
-        ? "No robots.txt — AI crawlers are allowed by default."
-        : blockedBots.length === 0
-          ? `${AI_CRAWLERS.join(", ")} can all read this site.`
-          : `Blocked AI crawlers: ${blockedBots.join(", ")}. Blocked engines cannot cite you.`,
+        ? "No robots.txt — AI search bots are allowed by default."
+        : blockedSearch.length === 0
+          ? `${AI_SEARCH_BOTS.join(", ")} can all read this site — these are the crawlers that fetch pages to cite in ChatGPT, Claude and Perplexity answers.`
+          : `Blocked AI search crawlers: ${blockedSearch.join(", ")}. These fetch pages to cite in AI answers — blocked engines cannot cite you at all.`,
       3,
+    ),
+  );
+  checks.push(
+    mk(
+      "AI training bots",
+      !parsed ? "pass" : blockedTraining.length === 0 ? "pass" : "warn",
+      !parsed
+        ? "No robots.txt — AI training crawlers are allowed by default."
+        : blockedTraining.length === 0
+          ? "Training crawlers (GPTBot, ClaudeBot, CCBot…) are allowed — your content may be used to train models."
+          : `Training crawlers blocked: ${blockedTraining.join(", ")}. That is a legitimate rights choice and does NOT affect AI search citations — only the search bots above decide those.`,
+      1,
     ),
   );
   const schemaBlocks = html.match(/application\/ld\+json/i);
@@ -2099,6 +2202,98 @@ async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<S
   );
 }
 
+/* ---------------- 18. Hreflang ---------------- */
+
+// Added 2026-11-30 from the competitor study: hreflang was entirely
+// absent while Lighthouse and SEOnaut both audit it. Multilingual
+// sites live or die by these annotations; a single-language site
+// legitimately has none, so absence is a warn, not a fail.
+async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolResult> {
+  const html = page.body;
+  const checks: WCheck[] = [];
+  const entries: { lang: string; href: string }[] = [];
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/rel\s*=\s*["'][^"']*alternate/i.test(tag)) continue;
+    const lang = tag.match(/hreflang\s*=\s*["']([^"']+)["']/i)?.[1];
+    const href = tag.match(/href\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (lang && href) entries.push({ lang: lang.toLowerCase(), href });
+  }
+  // HTTP Link header can carry the same annotations.
+  const linkHeader = page.headers.get("link") ?? "";
+  for (const m of linkHeader.matchAll(/<([^>]+)>\s*;\s*rel="alternate"\s*;\s*hreflang="([^"]+)"/gi)) {
+    entries.push({ lang: m[2].toLowerCase(), href: m[1] });
+  }
+  checks.push(
+    mk(
+      "Hreflang annotations present",
+      entries.length > 0 ? "pass" : "warn",
+      entries.length > 0
+        ? `${entries.length} hreflang alternate(s) declared (HTML link tags${linkHeader ? " / Link header" : ""}).`
+        : "No hreflang annotations found. Correct for a single-language site — but a site serving multiple languages or regions without them lets Google pick the wrong version for each market.",
+      2,
+    ),
+  );
+  if (entries.length > 0) {
+    const langs = entries.map((e) => e.lang);
+    const hasDefault = langs.includes("x-default");
+    checks.push(
+      mk(
+        "x-default declared",
+        hasDefault ? "pass" : "warn",
+        hasDefault ? "An x-default fallback is declared for unmatched languages/regions." : "No x-default entry — users whose language/region matches nothing get an arbitrary version.",
+      ),
+    );
+    const codeOk = (c: string) => c === "x-default" || /^[a-z]{2,3}(-[a-z]{2})?$/i.test(c);
+    const bad = langs.filter((c) => !codeOk(c));
+    checks.push(
+      mk(
+        "Language codes valid",
+        bad.length === 0 ? "pass" : "fail",
+        bad.length === 0 ? "Every hreflang value is a valid ISO 639-1 code with an optional ISO 3166-1 region (or x-default)." : `Invalid hreflang value(s): ${[...new Set(bad)].join(", ")} — Google ignores annotations it cannot parse.`,
+        2,
+      ),
+    );
+    const seen = new Set<string>();
+    const dupes = langs.filter((c) => (seen.has(c) ? true : (seen.add(c), false)));
+    checks.push(
+      mk(
+        "No duplicate languages",
+        dupes.length === 0 ? "pass" : "fail",
+        dupes.length === 0 ? "Each language/region is declared exactly once." : `Duplicate hreflang value(s): ${[...new Set(dupes)].join(", ")} — two URLs claim the same language, so Google may ignore both.`,
+      ),
+    );
+    const selfNorm = page.finalUrl.replace(/\/$/, "");
+    const selfRef = entries.some((e) => e.href.replace(/\/$/, "") === selfNorm);
+    checks.push(
+      mk(
+        "Self-referencing alternate",
+        selfRef ? "pass" : "fail",
+        selfRef ? "The page lists its own URL among the alternates — required for the annotation set to be valid." : "The page's own URL is NOT among the alternates. Hreflang sets must be self-referencing and fully reciprocal, or Google discards them.",
+        2,
+      ),
+    );
+    const relative = entries.filter((e) => !/^https?:\/\//i.test(e.href));
+    checks.push(
+      mk(
+        "Absolute URLs",
+        relative.length === 0 ? "pass" : "fail",
+        relative.length === 0 ? "Every alternate URL is absolute." : `${relative.length} alternate(s) use relative URLs — hreflang hrefs must be fully qualified.`,
+      ),
+    );
+  }
+  return finish(
+    "hreflang",
+    url,
+    page,
+    checks,
+    entries.length > 0
+      ? `${entries.length} hreflang alternate(s) across ${new Set(entries.map((e) => e.lang)).size} language value(s).`
+      : "No hreflang annotations on this page.",
+    { items: entries.map((e) => ({ label: e.lang, value: e.href, status: "pass" as const })) },
+  );
+}
+
 function baseResult(tool: SeoToolId, url: string): SeoToolResult {
   return { tool, url, finalUrl: url, fetchedAt: new Date().toISOString(), score: 0, checks: [], summary: "" };
 }
@@ -2174,6 +2369,8 @@ export async function runSeoCheck(tool: SeoToolId, input: SeoCheckInput): Promis
       return analyzeSerpPreview(rawUrl, page);
     case "security-headers":
       return analyzeSecurityHeaders(rawUrl, page);
+    case "hreflang":
+      return analyzeHreflang(rawUrl, page);
     default:
       return { ...baseResult(tool, target), error: "Unknown tool." };
   }

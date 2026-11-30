@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Competitor-study wave (2026-11-30, vs Lighthouse / SiteOne / SEOnaut):
+  a new **Hreflang Checker** (18 analyzers total — alternates, x-default,
+  code validity, duplicates, self-reference); the AI crawler lists in
+  the engine and BotView are current again (retired Claude-Web out,
+  OAI-SearchBot / Claude-SearchBot / Meta-ExternalAgent in) and the AI
+  Readiness checker now scores **search bots separately from training
+  bots**; the Technical checker reads the **X-Robots-Tag header**; the
+  Schema checker validates nested requirements (Product offer price +
+  currency, FAQ answers, breadcrumb items).
 - Four new checker tools in the engine (17 analyzers total): Heading
   Structure Checker, Readability Checker (Flesch + grade level), SERP
   Preview Checker (title/description pixel width) and Security Headers

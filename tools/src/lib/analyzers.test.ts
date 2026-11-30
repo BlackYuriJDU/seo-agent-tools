@@ -42,7 +42,7 @@ describe("technical analyzer", () => {
     assert.equal(result.tool, "technical");
     assert.equal(result.score, 100);
     assert.equal(result.error, undefined);
-    assert.equal(result.checks.length, 14);
+    assert.equal(result.checks.length, 15);
     for (const check of result.checks) assert.equal(check.status, "pass");
     assert.match(result.summary, /Technical foundations look solid/);
   });
@@ -53,7 +53,7 @@ describe("technical analyzer", () => {
     });
     t.after(restore);
     const result = await runSeoCheck("technical", { url: `${ORIGIN}/broken` });
-    assert.equal(result.score, 55);
+    assert.equal(result.score, 60);
     assert.equal(checkStatus(result, "HTTP status"), "fail");
     assert.equal(checkStatus(result, "HTTPS"), "pass");
     assert.equal(checkStatus(result, "Title tag"), "pass");
@@ -121,12 +121,12 @@ describe("robots analyzer", () => {
     assert.equal(result.rawText, ROBOTS_TXT.slice(0, 4000));
   });
 
-  it("scores 56 when robots.txt blocks everything", async (t) => {
+  it("scores 55 when robots.txt blocks everything", async (t) => {
     const routes = goodPageRoutes({ [`${ORIGIN}/robots.txt`]: { status: 200, body: ROBOTS_BLOCK_ALL } });
     const restore = installFetchStub(routes);
     t.after(restore);
     const result = await runSeoCheck("robots", { url: `${ORIGIN}/` });
-    assert.equal(result.score, 56);
+    assert.equal(result.score, 55);
     assert.equal(checkStatus(result, "Homepage crawlable"), "fail");
     assert.equal(checkStatus(result, "Sitemap declared"), "warn");
     assert.equal(checkStatus(result, "GPTBot access"), "warn");
@@ -325,21 +325,22 @@ describe("ai-readiness analyzer", () => {
     assert.equal(result.score, 100);
     assert.equal(checkStatus(result, "llms.txt present"), "pass");
     assert.equal(checkStatus(result, "llms.txt links to key pages"), "pass");
-    assert.equal(checkStatus(result, "AI crawlers allowed"), "pass");
+    assert.equal(checkStatus(result, "AI search bots allowed"), "pass");
+    assert.equal(checkStatus(result, "AI training bots"), "pass");
     assert.equal(checkStatus(result, "Structured data for machines"), "pass");
     assert.equal(checkStatus(result, "Semantic HTML structure"), "pass");
   });
 
-  it("scores 77 when llms.txt is missing (everything else passes)", async (t) => {
+  it("scores 79 when llms.txt is missing (everything else passes)", async (t) => {
     const routes = goodPageRoutes({ [`${ORIGIN}/robots.txt`]: { status: 200, body: ROBOTS_OPEN_TXT } });
     delete routes[`${ORIGIN}/llms.txt`];
     const restore = installFetchStub(routes);
     t.after(restore);
     const result = await runSeoCheck("ai-readiness", { url: `${ORIGIN}/` });
-    assert.equal(result.score, 77);
+    assert.equal(result.score, 79);
     assert.equal(checkStatus(result, "llms.txt present"), "fail");
     assert.equal(checkStatus(result, "llms.txt links to key pages"), undefined);
-    assert.equal(checkStatus(result, "AI crawlers allowed"), "pass");
+    assert.equal(checkStatus(result, "AI search bots allowed"), "pass");
   });
 });
 

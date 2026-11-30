@@ -26,8 +26,11 @@ from urllib.parse import urljoin, urlparse
 VERSION = "0.1.0"
 UA = "BotView/0.1 (+https://github.com/rootsiemen/botview)"
 
-AI_BOTS = ["GPTBot", "ChatGPT-User", "ClaudeBot", "Claude-Web",
-           "PerplexityBot", "Google-Extended", "CCBot", "Bytespider"]
+# Search bots (cite in AI answers) first, then training bots. Claude-Web
+# was retired by Anthropic; OAI-SearchBot / Claude-SearchBot are current.
+AI_BOTS = ["OAI-SearchBot", "ChatGPT-User", "Claude-SearchBot",
+           "PerplexityBot", "GPTBot", "ClaudeBot", "Google-Extended",
+           "CCBot", "Bytespider", "Meta-ExternalAgent"]
 
 
 def _fetch_curl(url, timeout):
