@@ -219,16 +219,26 @@ describe("meta-tags analyzer", () => {
 });
 
 describe("images analyzer", () => {
-  it("scores 67: one missing alt, one without dimensions, half modern", async (t) => {
-    const restore = installFetchStub(goodPageRoutes({ [`${ORIGIN}/`]: { status: 200, body: IMAGES_HTML } }));
+  it("scores 79: one missing alt, one without dimensions, half modern, files healthy", async (t) => {
+    const restore = installFetchStub(
+      goodPageRoutes({
+        [`${ORIGIN}/`]: { status: 200, body: IMAGES_HTML },
+        [`${ORIGIN}/a.webp`]: { status: 200, body: "x" },
+        [`${ORIGIN}/b.webp`]: { status: 200, body: "x" },
+        [`${ORIGIN}/c.png`]: { status: 200, body: "x" },
+        [`${ORIGIN}/d.jpg`]: { status: 200, body: "x" },
+      }),
+    );
     t.after(restore);
     const result = await runSeoCheck("images", { url: `${ORIGIN}/` });
-    assert.equal(result.score, 67);
+    assert.equal(result.score, 79);
     assert.equal(checkStatus(result, "Images found"), "pass");
     assert.equal(checkStatus(result, "Alt text coverage"), "warn");
     assert.equal(checkStatus(result, "Width & height attributes"), "warn");
     assert.equal(checkStatus(result, "Lazy loading"), "pass");
     assert.equal(checkStatus(result, "Modern formats (WebP/AVIF)"), "warn");
+    assert.equal(checkStatus(result, "Image files reachable"), "pass");
+    assert.equal(checkStatus(result, "Image file weight"), "pass");
     assert.equal(result.items?.length, 4);
   });
 

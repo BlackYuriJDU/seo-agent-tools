@@ -1343,6 +1343,45 @@ async function analyzeImages(url: string, page: FetchResult): Promise<SeoToolRes
       `${modern.length} of ${images.length} images use WebP or AVIF. Legacy JPEG/PNG files are typically 25–50% heavier.`,
     ),
   );
+  // Fetch the actual files (competitor study, 2026-11-30): the audit
+  // used to trust the markup alone, so a 404 image or a 2 MB hero
+  // scored exactly like a healthy one. Up to 12 unique http(s) srcs.
+  const uniqueSrcs = [...new Set(images.map((i) => i.src))]
+    .filter((s) => /^https?:\/\//i.test(s))
+    .slice(0, 12);
+  if (uniqueSrcs.length > 0) {
+    const fetched = await Promise.all(
+      uniqueSrcs.map(async (src) => ({ src, res: await fetchSafeOrNull(src, 1024) })),
+    );
+    const broken = fetched.filter((f) => !f.res || f.res.status >= 400);
+    checks.push(
+      mk(
+        "Image files reachable",
+        broken.length === 0 ? "pass" : broken.length > uniqueSrcs.length / 2 ? "fail" : "warn",
+        broken.length === 0
+          ? `All ${uniqueSrcs.length} sampled image file(s) return HTTP 200.`
+          : `${broken.length} of ${uniqueSrcs.length} sampled image(s) are broken (HTTP ≥ 400 or unreachable): ${broken.slice(0, 3).map((f) => f.src).join(", ")}${broken.length > 3 ? "…" : ""}`,
+        3,
+      ),
+    );
+    const sized = fetched
+      .filter((f) => f.res && f.res.status < 400)
+      .map((f) => ({
+        src: f.src,
+        size: Number(f.res!.headers.get("content-length")) || Buffer.byteLength(f.res!.body),
+      }));
+    const oversized = sized.filter((s) => s.size > 200_000);
+    checks.push(
+      mk(
+        "Image file weight",
+        oversized.length === 0 ? "pass" : oversized.some((s) => s.size > 500_000) ? "fail" : "warn",
+        oversized.length === 0
+          ? `No sampled image exceeds 200 KB${sized.length ? ` (largest: ${Math.round(Math.max(...sized.map((s) => s.size)) / 1024)} KB)` : ""}.`
+          : `${oversized.length} sampled image(s) exceed 200 KB: ${oversized.slice(0, 3).map((s) => `${Math.round(s.size / 1024)} KB`).join(", ")} — oversized images are the top page-weight cause on most sites.`,
+        2,
+      ),
+    );
+  }
   const items: SeoResultItem[] = images.slice(0, 50).map((i) => ({
     label: i.src.length > 90 ? i.src.slice(0, 90) + "…" : i.src,
     value: `alt: ${i.alt === null ? "MISSING" : i.alt.trim() === "" ? "(empty)" : `“${i.alt.slice(0, 60)}”`} · ${i.format} · ${i.lazy ? "lazy" : "eager"} · ${i.hasDims ? "dimensions set" : "no dimensions"}`,

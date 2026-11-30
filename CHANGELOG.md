@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Competitor-study wave 2 (2026-11-30): the Images checker now
+  fetches the actual image files (up to 12 unique srcs) — broken
+  images (HTTP ≥ 400 / unreachable) and file weight (>200 KB) are
+  scored, instead of trusting the markup alone. BotView's site
+  overview now detects duplicate titles and meta descriptions
+  across the sampled pages (check_page returns the parsed title /
+  description it used to discard; overview aggregates and reports
+  the duplicates).
 - Competitor-study wave (2026-11-30, vs Lighthouse / SiteOne / SEOnaut):
   a new **Hreflang Checker** (18 analyzers total — alternates, x-default,
   code validity, duplicates, self-reference); the AI crawler lists in
