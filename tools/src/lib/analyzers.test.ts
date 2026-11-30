@@ -42,7 +42,7 @@ describe("technical analyzer", () => {
     assert.equal(result.tool, "technical");
     assert.equal(result.score, 100);
     assert.equal(result.error, undefined);
-    assert.equal(result.checks.length, 15);
+    assert.equal(result.checks.length, 17);
     for (const check of result.checks) assert.equal(check.status, "pass");
     assert.match(result.summary, /Technical foundations look solid/);
   });
@@ -53,7 +53,7 @@ describe("technical analyzer", () => {
     });
     t.after(restore);
     const result = await runSeoCheck("technical", { url: `${ORIGIN}/broken` });
-    assert.equal(result.score, 60);
+    assert.equal(result.score, 61);
     assert.equal(checkStatus(result, "HTTP status"), "fail");
     assert.equal(checkStatus(result, "HTTPS"), "pass");
     assert.equal(checkStatus(result, "Title tag"), "pass");

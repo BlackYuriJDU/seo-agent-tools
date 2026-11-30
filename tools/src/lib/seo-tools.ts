@@ -621,6 +621,53 @@ async function analyzeTechnical(url: string, page: FetchResult): Promise<SeoTool
   checks.push(
     mk("Canonical URL", canonical ? "pass" : "warn", canonical ? `Canonical: ${canonical}` : "No canonical link tag — search engines will guess the preferred URL."),
   );
+  // Canonical target (competitor study): presence alone proves
+  // nothing — a canonical pointing at a 404 or a noindexed page
+  // silently discards this page's signals. Fetch and judge it.
+  if (canonical) {
+    const canonNorm = canonical.replace(/\/$/, "");
+    const selfNorm = page.finalUrl.replace(/\/$/, "");
+    if (canonNorm === selfNorm) {
+      checks.push(
+        mk("Canonical target valid", "pass", "The canonical is self-referencing — this page declares itself the preferred version.", 2),
+      );
+    } else {
+      const target = await fetchSafeOrNull(canonical);
+      const targetNoindex = target
+        ? /noindex/i.test(getMeta(target.body, "robots") ?? "") ||
+          /noindex/i.test(target.headers.get("x-robots-tag") ?? "")
+        : false;
+      checks.push(
+        mk(
+          "Canonical target valid",
+          !target || target.status >= 400 ? "fail" : targetNoindex ? "fail" : "pass",
+          !target
+            ? `Canonical target ${canonical} could not be fetched — the canonical points at an unreachable page, so search engines will likely ignore it.`
+            : target.status >= 400
+              ? `Canonical target ${canonical} returns HTTP ${target.status} — canonicalizing to a broken page throws this page's signals away.`
+              : targetNoindex
+                ? `Canonical target ${canonical} is itself noindexed — the chain leads nowhere indexable.`
+                : `Canonical target ${canonical} returns HTTP ${target.status} and is indexable.`,
+          2,
+        ),
+      );
+    }
+  }
+  // Resource count (competitor study): render-blocking weight is the
+  // cheapest performance proxy available without a browser — count
+  // the script / stylesheet / image requests the HTML declares.
+  const resourceCount =
+    (html.match(/<script\b[^>]*\bsrc\s*=/gi) ?? []).length +
+    (html.match(/<link\b[^>]*\brel\s*=\s*["'][^"']*stylesheet/gi) ?? []).length +
+    (html.match(/<img\b[^>]*\bsrc\s*=/gi) ?? []).length;
+  checks.push(
+    mk(
+      "Resource requests (HTML-declared)",
+      resourceCount <= 50 ? "pass" : resourceCount <= 100 ? "warn" : "fail",
+      `${resourceCount} script/stylesheet/image request(s) declared in the HTML. Every request is a round-trip before first paint settles; heavily-built pages routinely declare 100+.`,
+      1,
+    ),
+  );
   const robotsMeta = (getMeta(html, "robots") ?? "").toLowerCase();
   checks.push(
     mk(
