@@ -2288,6 +2288,14 @@ async function analyzeSecurityHeaders(url: string, page: FetchResult): Promise<S
   );
 }
 
+/** Whether *value* is a valid hreflang language tag: `x-default`, or a language
+ * (2-3 letters) with an optional 4-letter script and an optional region
+ * (2 letters or 3 digits). */
+export function isValidHreflang(value: string): boolean {
+  if (value === "x-default") return true;
+  return /^[a-z]{2,3}(-[a-z]{4})?(-(?:[a-z]{2}|[0-9]{3}))?$/i.test(value);
+}
+
 /* ---------------- 18. Hreflang ---------------- */
 
 // Added 2026-11-30 from the competitor study: hreflang was entirely
@@ -2330,13 +2338,12 @@ async function analyzeHreflang(url: string, page: FetchResult): Promise<SeoToolR
         hasDefault ? "An x-default fallback is declared for unmatched languages/regions." : "No x-default entry — users whose language/region matches nothing get an arbitrary version.",
       ),
     );
-    const codeOk = (c: string) => c === "x-default" || /^[a-z]{2,3}(-[a-z]{2})?$/i.test(c);
-    const bad = langs.filter((c) => !codeOk(c));
+    const bad = langs.filter((c) => !isValidHreflang(c));
     checks.push(
       mk(
         "Language codes valid",
         bad.length === 0 ? "pass" : "fail",
-        bad.length === 0 ? "Every hreflang value is a valid ISO 639-1 code with an optional ISO 3166-1 region (or x-default)." : `Invalid hreflang value(s): ${[...new Set(bad)].join(", ")} — Google ignores annotations it cannot parse.`,
+        bad.length === 0 ? "Every hreflang value is a valid language tag with an optional script and region (or x-default)." : `Invalid hreflang value(s): ${[...new Set(bad)].join(", ")} — Google ignores annotations it cannot parse.`,
         2,
       ),
     );

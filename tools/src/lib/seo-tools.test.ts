@@ -13,6 +13,7 @@ import {
   assertSafeUrl,
   collectLinks,
   isPrivateIp,
+  isValidHreflang,
   normalizeUrl,
   runSeoCheck,
   SEO_TOOL_IDS,
@@ -45,7 +46,21 @@ describe("normalizeUrl", () => {
   });
 });
 
-describe("isPrivateIp — IPv4", () => {
+describe("isValidHreflang", () => {
+  it("accepts language tags with an optional script and region", () => {
+    for (const value of ["x-default", "en", "fil", "en-US", "EN-us", "zh-Hans", "zh-Hant", "es-419", "zh-Hant-TW"]) {
+      assert.equal(isValidHreflang(value), true, value);
+    }
+  });
+
+  it("rejects values that are not hreflang language tags", () => {
+    for (const value of ["", "english", "e", "en_US", "en-", "-en", "zh-Hanss", "es-41"]) {
+      assert.equal(isValidHreflang(value), false, value);
+    }
+  });
+});
+
+describe("isPrivateIp - IPv4", () => {
   const cases: [string, boolean][] = [
     ["10.0.0.1", true], // RFC 1918
     ["10.255.255.255", true],
