@@ -393,3 +393,23 @@ describe("brief analyzer", () => {
     assert.match(result.summary, /Target: [\d,]+\+ words/);
   });
 });
+
+
+describe("hreflang analyzer", () => {
+  it("accepts script and numeric region subtags", async (t) => {
+    const html = `<!doctype html><html lang="en"><head>
+<link rel="alternate" hreflang="zh-Hans" href="${ORIGIN}/zh-hans/">
+<link rel="alternate" hreflang="es-419" href="${ORIGIN}/es-419/">
+<link rel="alternate" hreflang="zh-Hant-TW" href="${ORIGIN}/zh-hant-tw/">
+<link rel="alternate" hreflang="x-default" href="${ORIGIN}/multi">
+</head><body></body></html>`;
+    const restore = installFetchStub({
+      [`${ORIGIN}/multi`]: { status: 200, body: html },
+    });
+    t.after(restore);
+    const result = await runSeoCheck("hreflang", { url: `${ORIGIN}/multi` });
+    assert.equal(checkStatus(result, "Language codes valid"), "pass");
+    assert.equal(checkStatus(result, "Self-referencing alternate"), "pass");
+  });
+});
+
